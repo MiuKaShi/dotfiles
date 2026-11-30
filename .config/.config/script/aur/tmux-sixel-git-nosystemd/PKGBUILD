@@ -1,6 +1,6 @@
 pkgname=tmux-sixel-git-nosystemd
 _gitname=tmux
-pkgver=12889_3.7b.r1640.g3876d2395
+pkgver=12913_3.7b.r1664.gc9f47ed13
 pkgrel=1
 pkgdesc="A terminal multiplexer(build with sixel)"
 url="https://github.com/tmux/tmux/wiki"
