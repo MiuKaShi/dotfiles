@@ -23,7 +23,7 @@ def import_pdf(path):
     }
     headers = dict(BASE_HEADERS)
     headers["Content-Type"] = "application/pdf"
-    # 文件名可能含中文,所以 JSON 要转成 ASCII 转义形式
+    # for chinese character
     headers["X-Metadata"] = json.dumps(metadata, ensure_ascii=True)
 
     with open(path, "rb") as f:
@@ -37,22 +37,22 @@ def import_pdf(path):
             timeout=TIMEOUT,
         )
     except requests.RequestException as e:
-        print("无法连接 Zotero API:", e)
+        print("Can not connect to Zotero API:", e)
         return 1
 
     if resp.status_code not in (200, 201):
-        print("导入失败 (HTTP {}): {}".format(resp.status_code, resp.text))
+        print("Import failed (HTTP {}): {}".format(resp.status_code, resp.text))
         return 1
 
-    print("已导入:", path.name)
+    print("Successfully imported:", path.name)
 
 def main():
     args = sys.argv[1:]
     if not args:
-        print("用法: {} <file.pdf> [...]".format(sys.argv[0]))
+        print("usage: zotadd <file.pdf>")
         return 1
 
-    joined = " ".join(args)  # 兼容文件名含空格且没加引号
+    joined = " ".join(args)
     files = [joined] if os.path.isfile(joined) else args
     for f in files:
         if not os.path.isfile(f):
