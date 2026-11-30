@@ -16,6 +16,7 @@
 
 # runit
 **/supervise/
+.runit/.runit/runsvdir/*
 
 # unimportant files
 **/*.cache
@@ -27,4 +28,3 @@
 **/*.db
 **/*.sqlite
 **/*.o
-.runit/.runit/sv/fusuma
