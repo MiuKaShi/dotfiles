@@ -1,18 +1,25 @@
 _pkgname=ipe
 pkgname=ipe-git
-pkgver=r344.050419b
+pkgver=r369.12254dc
 pkgrel=1
 pkgdesc="The extensible drawing editor"
-url="https://github.com/otfried/ipe"
-depends=('lua' 'qt6-base' 'qt6-svg' 'freetype2' 'zlib' 'poppler' 'hicolor-icon-theme' 'gsl' 'libspiro' 'qtspell')
+url="http://ipe.otfried.org/"
+depends=('lua' 'qt6-base' 'qt6-svg' 'freetype2' 'zlib' 'libjpeg-turbo' 'libpng'
+         'cairo' 'curl' 'hicolor-icon-theme' 'gsl' 'libspiro' 'qtspell')
+makedepends=('desktop-file-utils')
 arch=('i686' 'x86_64')
 license=("GPL")
 conflicts=('ipe')
 source=("git+https://github.com/otfried/ipe.git"
     "ipe.bash-completion::https://aur.archlinux.org/cgit/aur.git/plain/ipe.bash-completion?h=ipe"
-    "config.patch::https://aur.archlinux.org/cgit/aur.git/plain/config.patch?h=ipe"
     "gcc16.patch"
 )
+sha256sums=('SKIP'
+            '7d8aa1af9758ce3ad43911bb3e616c28395221fcfccfbf8c4f72dbcc90877f35'
+            'SKIP'
+)
+
+_makeargs=(IPEPREFIX=/usr IPEUI=QT MOC=/usr/lib/qt6/moc IPE_SPELLCHECK=1 LUA_PACKAGE=lua)
 
 pkgver() {
     cd "$srcdir/$_pkgname"
@@ -20,40 +27,34 @@ pkgver() {
 }
 
 prepare() {
-    cd "$srcdir/$_pkgname/src"
-    patch config.mak <"$srcdir/config.patch"
-    sed -i '/#include <xlocale.h>/d' ipelib/ipeplatform.cpp
-
-    sed -i -e 's/"ipefonts.h"/<ipefonts.h>/' ipepresenter/ipepresenter.h
-    sed -i -e 's/"ipethumbs.h"/<ipethumbs.h>/' ipepresenter/ipepresenter_qt.cpp
-
     cd "$srcdir/$_pkgname"
     patch "src/include/ipebase.h" <"$srcdir/gcc16.patch"
 }
 
 build() {
-    # Ipe
-    cd "$srcdir/$_pkgname/src"
-    make IPEUI=QT IPEPREFIX=/usr IPE_SPELLCHECK=1
+  cd "$srcdir/$_pkgname/src"
+  make "${_makeargs[@]}"
 }
 
 package() {
-    # Ipe
-    cd "$srcdir/$_pkgname/src"
-    INSTALL_ROOT="$pkgdir" make install IPEUI=QT IPEPREFIX=/usr
+  cd "$srcdir/$_pkgname/src"
+  make "${_makeargs[@]}" INSTALL_ROOT="$pkgdir" install
 
-    # Lua binding
-    mkdir "$pkgdir/usr/lib/lua"
-    ln -s /usr/lib/libipelua.so "$pkgdir/usr/lib/lua/ipe.so"
+  # Keep Qt's desktop ID and advertise only the file types Ipe opens directly.
+  local applications="$pkgdir/usr/share/applications"
+  desktop-file-edit --set-key=Exec --set-value='/usr/bin/ipe %f' \
+    --set-key=StartupWMClass --set-value=ipe \
+    --remove-mime-type=application/pdf "$applications/org.otfried.Ipe.desktop"
+  mv "$applications/org.otfried.Ipe.desktop" "$applications/ipe.desktop"
 
-    # Bash completion
-    mkdir -p "$pkgdir/etc/bash_completion.d"
-    install "$srcdir/ipe.bash-completion" "$pkgdir/etc/bash_completion.d/ipe"
+  # Lua binding
+  local luadir
+  luadir=$(pkg-config --variable=INSTALL_CMOD lua)
+  install -d "$pkgdir$luadir"
+  ln -s ../../libipelua.so "$pkgdir$luadir/ipe.so"
 
+  # Bash completion
+  install -Dm644 "$srcdir/ipe.bash-completion" "$pkgdir/etc/bash_completion.d/ipe"
 }
 
 # vim: ft=sh syn=sh et ts=2 sw=2
-md5sums=('SKIP'
-    '694f0d5402655901be385647e5d8d6e3'
-    '9b8ef63e12862f93ab8907a5763fb683'
-    'SKIP')
