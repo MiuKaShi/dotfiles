@@ -13,95 +13,67 @@ msg() {
     fi
 }
 
-# Warning: spaces in single flags are not supported
 IFS=" " read -r -a video_command <<<linkhandler
 
 js() {
-    cat <<EOF
+    cat <<'EOF'
+document.querySelectorAll('video, audio').forEach(media => {
+    media.pause();
 
-    function descendantOfTagName(child, ancestorTagName) {
-        // tells whether child has some (proper) ancestor
-        // with the tag name ancestorTagName
-        while (child.parentNode != null) {
-            child = child.parentNode;
-            if (typeof child.tagName === 'undefined') break;
-            if (child.tagName.toUpperCase() == ancestorTagName.toUpperCase()) {
-                return true;
-            }
+    if (media.tagName !== 'VIDEO') return;
+    if (media.dataset.mpvBlackout === 'true') return;
+
+    const parent = media.parentElement;
+
+    const originalOpacity = media.style.getPropertyValue('opacity');
+    const originalOpacityPriority = media.style.getPropertyPriority('opacity');
+
+    const originalBackground = parent
+        ? parent.style.getPropertyValue('background-color') : '';
+
+    const originalBackgroundPriority = parent
+        ? parent.style.getPropertyPriority('background-color') : '';
+
+    media.dataset.mpvBlackout = 'true';
+
+    media.style.setProperty('opacity', '0', 'important');
+
+    if (parent) {
+        parent.style.setProperty(
+            'background-color', '#000000', 'important'
+        );
+    }
+
+    media.addEventListener('play', () => {
+        media.style.setProperty(
+            'opacity',
+            originalOpacity,
+            originalOpacityPriority
+        );
+
+        if (parent) {
+            parent.style.setProperty(
+                'background-color',
+                originalBackground,
+                originalBackgroundPriority
+            );
         }
-        return false;
-    }
 
-    var App = {};
+        delete media.dataset.mpvBlackout;
 
-    var all_videos = [];
-    all_videos.push.apply(all_videos, document.getElementsByTagName("video"));
-    all_videos.push.apply(all_videos, document.getElementsByTagName("object"));
-    all_videos.push.apply(all_videos, document.getElementsByTagName("embed"));
-    App.backup_videos = Array();
-    App.all_replacements = Array();
-    for (i = 0; i < all_videos.length; i++) {
-        var video = all_videos[i];
-        if (descendantOfTagName(video, "object")) {
-            // skip tags that are contained in an object, because we hide
-            // the object anyway.
-            continue;
-        }
-        var replacement = document.createElement("div");
-        replacement.innerHTML = "
-            <p style=\\"margin-bottom: 0.5em\\">
-            Opening page with:
-            <span style=\\"font-family: monospace;\\">${video_command[*]}</span>
-            </p>
-            <p>
-            In order to restore this particular video
-            <a style=\\"font-weight: bold;
-                        color: white;
-                        background: transparent;
-                     \\"
-               onClick=\\"restore_video(this, " + i + ");\\"
-               href=\\"javascript: restore_video(this, " + i + ")\\"
-              >click here</a>.
-            </p>
-        ";
-        replacement.style.position = "relative";
-        replacement.style.zIndex = "100003000000";
-        replacement.style.fontSize = "1rem";
-        replacement.style.textAlign = "center";
-        replacement.style.verticalAlign = "middle";
-        replacement.style.height = "100%";
-        replacement.style.background = "#101010";
-        replacement.style.color = "white";
-        replacement.style.border = "4px dashed #545454";
-        replacement.style.padding = "2em";
-        replacement.style.margin = "auto";
-        App.all_replacements[i] = replacement;
-        App.backup_videos[i] = video;
-        video.parentNode.replaceChild(replacement, video);
-    }
-
-    function restore_video(obj, index) {
-        obj = App.all_replacements[index];
-        video = App.backup_videos[index];
-        console.log(video);
-        obj.parentNode.replaceChild(video, obj);
-    }
-
-    /** force repainting the video, thanks to:
-     * http://web.archive.org/web/20151029064649/https://martinwolf.org/2014/06/10/force-repaint-of-an-element-with-javascript/
-     */
-    var siteHeader = document.getElementById('header');
-    siteHeader.style.display='none';
-    siteHeader.offsetHeight; // no need to store this anywhere, the reference is enough
-    siteHeader.style.display='block';
-
+    }, { once: true });
+});
 EOF
 }
 
 printjs() {
-    js | sed 's,//.*$,,' | tr '\n' ' '
+    js | tr '\n' ' '
 }
-echo "jseval -q $(printjs)" >>"$QUTE_FIFO"
+
+if [ -n "$QUTE_FIFO" ]; then
+    echo "jseval -q -w main $(printjs)" >>"$QUTE_FIFO"
+fi
 
 msg info "Opening $QUTE_URL with mpv"
+
 "${video_command[@]}" "$@" "$QUTE_URL"

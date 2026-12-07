@@ -124,7 +124,9 @@ config.bind(",e", "open -t https://dida365.com/webapp/")
 config.bind(",n", "open -t https://calendar.google.com")
 config.bind(",m", "open -t https://mail.google.com")
 config.bind(",v", "open -t https://v2ex.com")
+# Save current page to Zotero
 config.bind(",z", "spawn --userscript zotero")
+# Save selected link to Zotero
 config.bind(",Z", "hint links userscript zotero")
 
 # Bindings for cmd

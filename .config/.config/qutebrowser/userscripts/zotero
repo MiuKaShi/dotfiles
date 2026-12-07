@@ -1,131 +1,591 @@
 #!/usr/bin/env python3
-# -*- coding: utf-8 -*-
 
-# Copyright: 2017 parchd <parchd@archlinux.info>
+"""Save references from qutebrowser to Zotero."""
 
-# This program is free software: you can redistribute it and/or modify
-# it under the terms of the GNU General Public License as published by
-# the Free Software Foundation, either version 3 of the License, or
-# (at your option) any later version.
-#
-# This program is distributed in the hope that it will be useful,
-# but WITHOUT ANY WARRANTY; without even the implied warranty of
-# MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-# GNU General Public License for more details.
-#
-# You should have received a copy of the GNU General Public License
-# along with this program.  If not, see <http://www.gnu.org/licenses/>.
-
-"""Userscript to connect qutebrowser to zotero"""
+import json
+import re
+import uuid
 
 from os import environ as e
-from requests import post, get, ReadTimeout, ConnectionError
+from pathlib import Path
+from html.parser import HTMLParser
+from urllib.parse import quote, unquote, urlparse
 
-MAX_WAIT = 20
-
-zoteroapi = "http://127.0.0.1:23119/connector/"
-fifo = open(e["QUTE_FIFO"], "w")
-
-
-class NoTranslatorError(Exception):
-    """Raise when no translator exists for the page"""
+import requests
 
 
-class WrongResponseError(Exception):
-    """Raise when we don't get the desired response"""
+# ==================== Configuration ====================
 
-    # Note: Zotero doesn't give any useful information at all if things go wrong. Almost every
-    # problem results in a 500 error, with no pointer as to specific issues.
+ZOTERO_API = "http://127.0.0.1:23119/connector/"
+
+CROSSREF_API = "https://api.crossref.org/works/"
+
+MAX_WAIT = 30
+
+HEADERS = {
+    "X-Zotero-Connector-API-Version": "3",
+}
+
+HTTP = requests.Session()
+LOCAL = requests.Session()
+
+# Avoid sending local Zotero requests through a proxy
+LOCAL.trust_env = False
+
+if e.get("QUTE_USER_AGENT"):
+    HTTP.headers["User-Agent"] = e["QUTE_USER_AGENT"]
 
 
-def postExpectedOrFail(endpoint, expect, data=None, headers=None, **kwargs):
-    if data:
-        r = post(zoteroapi + endpoint, data=data, headers=headers, timeout=MAX_WAIT)
+# ==================== Notifications ====================
+
+def notify(message, error=False):
+
+    level = "error" if error else "info"
+
+    message = " ".join(str(message).split())
+    message = message.replace('"', "'")
+
+    if e.get("QUTE_FIFO"):
+        with open(e["QUTE_FIFO"], "w") as fifo:
+            print(
+                f'message-{level} "{message}"',
+                file=fifo,
+            )
     else:
-        r = post(zoteroapi + endpoint, json=kwargs, headers=headers, timeout=MAX_WAIT)
-
-    if r.status_code != expect:
-        raise WrongResponseError
-
-    return r
+        print(message)
 
 
-def detect(uri, html):
-    r = postExpectedOrFail("detect", 200, uri=uri, html=html)
+# ==================== Zotero API ====================
 
-    try:
-        return r.json()[0]
-    except IndexError:
-        raise NoTranslatorError
+def zotero_post(endpoint, **kwargs):
 
+    response = LOCAL.post(
+        ZOTERO_API + endpoint,
+        timeout=MAX_WAIT,
+        **kwargs,
+    )
 
-def savePage(uri, html, translatorID=None):
-    postExpectedOrFail("savePage", 201, uri=uri, html=html, translatorID=translatorID)
+    if response.status_code not in (200, 201, 204):
+        raise RuntimeError(
+            f"Zotero {endpoint}: HTTP "
+            f"{response.status_code} "
+            f"{response.text[:200]}"
+        )
 
-
-def saveSnapshot(url, html):
-    postExpectedOrFail("saveSnapshot", 201, url=url, html=html)
-
-
-def savePdf(url):
-    postExpectedOrFail("saveSnapshot", 201, url=url, pdf=True)
-
-
-def bibimport(resource):
-    # Only exists in zotero 5.0? In any case, not used in this version but might convert to a plugin when the infrastructure exists,
-    # or bring back into this version when https://github.com/qutebrowser/qutebrowser/issues/2323 is fixed
-    postExpectedOrFail("import", data=resource, headers={"Content-Type": "application/x-bibtex"})
+    return response
 
 
-# Qute stuff
+def save_item(item, url):
+
+    payload = {
+        "sessionID": uuid.uuid4().hex,
+        "uri": url,
+        "items": [item],
+    }
+
+    zotero_post(
+        "saveItems",
+        json=payload,
+        headers=HEADERS,
+    )
 
 
-def notify(message):
-    print('message-info "{}"'.format(message), file=fifo)
+def save_pdf(url, content, title):
+
+    metadata = {
+        "sessionID": uuid.uuid4().hex,
+        "url": url,
+        "title": title or "PDF",
+    }
+
+    headers = {
+        **HEADERS,
+        "Content-Type": "application/pdf",
+        "X-Metadata": json.dumps(
+            metadata,
+            ensure_ascii=True,
+        ),
+    }
+
+    zotero_post(
+        "saveStandaloneAttachment",
+        data=content,
+        headers=headers,
+    )
 
 
-def notify_error(message):
-    print('message-error "{}"'.format(message), file=fifo)
+# ==================== HTML metadata ====================
 
+class MetadataParser(HTMLParser):
+
+    def __init__(self):
+        super().__init__()
+        self.metadata = {}
+        self.title = ""
+        self.in_title = False
+
+    def handle_starttag(self, tag, attrs):
+
+        attrs = dict(attrs)
+
+        if tag == "title":
+            self.in_title = True
+
+        if tag != "meta":
+            return
+
+        name = (
+            attrs.get("name")
+            or attrs.get("property")
+            or ""
+        ).lower()
+
+        value = attrs.get("content") or ""
+
+        if name and value:
+            self.metadata.setdefault(name, []).append(
+                value.strip()
+            )
+
+    def handle_endtag(self, tag):
+
+        if tag == "title":
+            self.in_title = False
+
+    def handle_data(self, data):
+
+        if self.in_title:
+            self.title += data
+
+    def get(self, *names):
+
+        for name in names:
+            values = self.metadata.get(name.lower(), [])
+
+            if values:
+                return values[0]
+
+        return ""
+
+    def get_all(self, *names):
+
+        for name in names:
+            values = self.metadata.get(name.lower(), [])
+
+            if values:
+                return values
+
+        return []
+
+
+# ==================== DOI extraction ====================
+
+DOI_PATTERN = re.compile(
+    r"10\.\d{4,9}/[^\s\"<>]+",
+    re.IGNORECASE,
+)
+
+
+def extract_doi(meta, url):
+
+    candidates = [
+        meta.get("citation_doi"),
+        meta.get("dc.identifier.doi"),
+        meta.get("prism.doi"),
+        meta.get("dc.identifier"),
+        unquote(url),
+    ]
+
+    for value in candidates:
+
+        match = DOI_PATTERN.search(value)
+
+        if match:
+            return match.group().rstrip(".,;")
+
+    return ""
+
+
+# ==================== Authors ====================
+
+def parse_author(name):
+
+    name = name.strip()
+
+    if "," in name:
+
+        last, first = name.split(",", 1)
+
+    elif " " in name:
+
+        first, last = name.rsplit(" ", 1)
+
+    else:
+
+        first = ""
+        last = name
+
+    return {
+        "creatorType": "author",
+        "firstName": first.strip(),
+        "lastName": last.strip(),
+    }
+
+
+# ==================== Crossref ====================
+
+def crossref_item(doi, url):
+
+    response = HTTP.get(
+        CROSSREF_API + quote(doi, safe=""),
+        timeout=MAX_WAIT,
+    )
+
+    response.raise_for_status()
+
+    data = response.json()["message"]
+
+    type_mapping = {
+        "journal-article": "journalArticle",
+        "proceedings-article": "conferencePaper",
+        "book": "book",
+        "monograph": "book",
+        "book-chapter": "bookSection",
+        "posted-content": "preprint",
+        "dissertation": "thesis",
+        "report": "report",
+    }
+
+    item_type = type_mapping.get(
+        data.get("type"),
+        "document",
+    )
+
+    creators = []
+
+    for author in data.get("author", []):
+
+        if author.get("name"):
+            creators.append({
+                "creatorType": "author",
+                "lastName": author["name"],
+                "fieldMode": 1,
+            })
+
+        else:
+            creators.append({
+                "creatorType": "author",
+                "firstName": author.get("given", ""),
+                "lastName": author.get("family", ""),
+            })
+
+    date = ""
+
+    for key in (
+        "published",
+        "published-print",
+        "published-online",
+        "issued",
+    ):
+
+        parts = data.get(key, {}).get("date-parts", [])
+
+        if parts and parts[0]:
+            date = "-".join(
+                str(value).zfill(2)
+                for value in parts[0]
+            )
+            break
+
+    container = (
+        data.get("container-title") or [""]
+    )[0]
+
+    abstract = data.get("abstract", "")
+    abstract = re.sub(r"<[^>]+>", " ", abstract)
+    abstract = " ".join(abstract.split())
+
+    item = {
+        "itemType": item_type,
+        "title": (data.get("title") or [""])[0],
+        "creators": creators,
+        "date": date,
+        "url": data.get("URL") or url,
+        "abstractNote": abstract,
+        "attachments": [],
+        "tags": [],
+    }
+
+    if item_type in (
+        "journalArticle",
+        "conferencePaper",
+        "preprint",
+    ):
+        item["DOI"] = data.get("DOI", doi)
+    else:
+        item["extra"] = f"DOI: {doi}"
+
+    if item_type == "journalArticle":
+
+        item.update({
+            "publicationTitle": container,
+            "volume": data.get("volume", ""),
+            "issue": data.get("issue", ""),
+            "pages": data.get("page", ""),
+            "ISSN": (data.get("ISSN") or [""])[0],
+        })
+
+    elif item_type == "conferencePaper":
+
+        item.update({
+            "proceedingsTitle": container,
+            "pages": data.get("page", ""),
+            "publisher": data.get("publisher", ""),
+            "conferenceName": data.get(
+                "event", {}
+            ).get("name", ""),
+        })
+
+    elif item_type in ("book", "bookSection"):
+
+        item["publisher"] = data.get("publisher", "")
+        item["ISBN"] = (data.get("ISBN") or [""])[0]
+
+        if item_type == "bookSection":
+            item["bookTitle"] = container
+            item["pages"] = data.get("page", "")
+
+    return {
+        key: value
+        for key, value in item.items()
+        if value is not None and value != ""
+    }
+
+
+# ==================== HTML fallback ====================
+
+def html_item(meta, url, doi):
+
+    citation_title = meta.get("citation_title")
+
+    journal = meta.get(
+        "citation_journal_title",
+        "prism.publicationname",
+    )
+
+    title = (
+        citation_title
+        or meta.get("dc.title", "og:title")
+        or meta.title.strip()
+        or e.get("QUTE_TITLE")
+        or url
+    )
+
+    authors = meta.get_all(
+        "citation_author",
+        "dc.creator",
+        "author",
+    )
+
+    item = {
+        "itemType": (
+            "journalArticle"
+            if journal
+            else "webpage"
+        ),
+        "title": title,
+        "creators": [
+            parse_author(author)
+            for author in authors
+        ],
+        "date": meta.get(
+            "citation_publication_date",
+            "citation_date",
+            "dc.date",
+            "article:published_time",
+        ),
+        "url": url,
+        "abstractNote": meta.get(
+            "citation_abstract",
+            "description",
+            "dc.description",
+            "og:description",
+        ),
+        "attachments": [],
+        "tags": [],
+    }
+
+    if journal:
+
+        first_page = meta.get("citation_firstpage")
+        last_page = meta.get("citation_lastpage")
+
+        pages = "-".join(
+            value
+            for value in [first_page, last_page]
+            if value
+        )
+
+        item.update({
+            "publicationTitle": journal,
+            "DOI": doi,
+            "volume": meta.get("citation_volume"),
+            "issue": meta.get("citation_issue"),
+            "pages": pages,
+            "ISSN": meta.get("citation_issn"),
+        })
+
+    else:
+
+        item["websiteTitle"] = meta.get("og:site_name")
+
+        if doi:
+            item["extra"] = f"DOI: {doi}"
+
+    return {
+        key: value
+        for key, value in item.items()
+        if value is not None and value != ""
+    }
+
+
+# ==================== Get current page ====================
+
+def get_page(url):
+
+    mode = e.get("QUTE_MODE", "command")
+    html_path = e.get("QUTE_HTML")
+
+    is_pdf_url = urlparse(url).path.lower().endswith(
+        ".pdf"
+    )
+
+    # Use existing browser HTML whenever possible
+    if (
+        mode != "hints"
+        and html_path
+        and not is_pdf_url
+        and Path(html_path).is_file()
+    ):
+
+        return (
+            Path(html_path).read_text(
+                encoding="utf-8",
+                errors="replace",
+            ),
+            None,
+            url,
+        )
+
+    response = HTTP.get(
+        url,
+        timeout=MAX_WAIT,
+    )
+
+    response.raise_for_status()
+
+    content_type = response.headers.get(
+        "Content-Type", ""
+    ).lower()
+
+    if (
+        "application/pdf" in content_type
+        or response.content.startswith(b"%PDF-")
+    ):
+
+        return None, response.content, response.url
+
+    return response.text, None, response.url
+
+
+# ==================== Main ====================
 
 def main():
 
     url = e["QUTE_URL"]
-    pdf = False  # start by assuming we're getting html
 
-    if e["QUTE_MODE"] == "hints":
-        if "QUTE_USER_AGENT" in e:
-            r = get(url, headers={"User-Agent": e["QUTE_USER_AGENT"]})
-        else:
-            r = get(url, headers={})
-        html = r.content
-        pdf = r.headers["Content-Type"].endswith("pdf")
+    # Check whether Zotero is running
+    zotero_post(
+        "ping",
+        json={},
+        headers=HEADERS,
+    )
 
-    else:  # I guess this must be command mode
-        fd = open(e["QUTE_HTML"])
-        html = fd.read()
-        fd.close()
+    html, pdf, url = get_page(url)
 
-    try:
-        if pdf:
-            savePdf(url)
-            notify("Saved pdf to zotero")
-        else:
-            try:
-                translator = detect(url, html)
-                savePage(url, html, translator["translatorID"])
-                notify("Saved from {} to zotero".format(translator["label"]))
-            except NoTranslatorError:
-                saveSnapshot(url, html)
-                notify("Saved snapshot to zotero")
+    # Import standalone PDF
+    if pdf is not None:
 
-    except ConnectionError:
-        notify_error("Zotero not available")
-    except WrongResponseError:
-        notify_error("Zotero didn't give the expected response")
-    except ReadTimeout:
-        notify_error("Zotero took too long to respond")
+        save_pdf(
+            url,
+            pdf,
+            e.get("QUTE_TITLE", "PDF"),
+        )
+
+        notify("PDF imported to Zotero")
+        return
+
+    # Extract metadata from current page
+    meta = MetadataParser()
+    meta.feed(html or "")
+
+    doi = extract_doi(meta, url)
+
+    item = None
+    source = "HTML"
+
+    # Prefer complete bibliographic metadata
+    if doi:
+
+        try:
+
+            item = crossref_item(doi, url)
+
+            if not item.get("title"):
+                item = None
+            else:
+                source = "Crossref"
+
+        except (requests.RequestException, ValueError, KeyError):
+
+            item = None
+
+    # Fall back to metadata embedded in the page
+    if item is None:
+        item = html_item(meta, url, doi)
+
+    # Save to Zotero
+    save_item(item, url)
+
+    notify(
+        f"Saved to Zotero [{source}]: "
+        f"{item['title']}"
+    )
 
 
 if __name__ == "__main__":
-    main()
+
+    try:
+
+        main()
+
+    except requests.exceptions.ConnectionError:
+
+        notify(
+            "Connection failed: check Zotero or network",
+            error=True,
+        )
+
+    except requests.exceptions.Timeout:
+
+        notify(
+            "Request timed out",
+            error=True,
+        )
+
+    except Exception as exc:
+
+        notify(
+            f"Zotero import failed: {exc}",
+            error=True,
+        )
