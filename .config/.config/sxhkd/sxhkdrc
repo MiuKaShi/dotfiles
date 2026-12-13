@@ -34,6 +34,9 @@ mod3 + Return
 mod3 + d
 		rofi -show drun
 
+mod3 + e
+		svg2ipe
+
 mod3 + z
     zotero
 
@@ -51,3 +54,4 @@ mod3 + backslash
 
 mod3 + Escape
     pkill -USR1 -x sxhkd && notify-send -- "SXHKD" "Reloaded key bindings"
+

@@ -1,0 +1,20 @@
+#!/bin/bash
+
+SVGTOIPE_PATH="$HOME/.config/script/svgtoipe.py"
+XC=(xclip -selection clipboard)
+
+set -o pipefail
+
+"${XC[@]}" -t TARGETS -o 2>/dev/null | grep -qx 'image/svg+xml' \
+    || {
+        notify-send "SVG → Ipe" "No SVG data"
+        exit 1
+    }
+
+data=$("${XC[@]}" -t image/svg+xml -o | python3 "$SVGTOIPE_PATH" -c -- -- --) \
+    || {
+        notify-send "SVG → Ipe" "Failed to convert"
+        exit 1
+    }
+
+printf '%s\n' "$data" | "${XC[@]}" -i && notify-send "SVG → Ipe" "Save to clipboard"
