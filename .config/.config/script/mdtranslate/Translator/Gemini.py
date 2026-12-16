@@ -9,7 +9,7 @@ def gemini_translate(
     base_url: str = "https://generativelanguage.googleapis.com/v1beta/openai/",
     src: str = "English",
     dest: str = "中文",
-    model="gemini-2.0-flash",
+    model="gemini-3.8-flash",
     tempterature: float = 1.0,
     system_prompt: str = None,
     input_prompt: str = None,
