@@ -2,7 +2,7 @@
 
 pkgname=python-cos-python-sdk-v5
 _pkgname=${pkgname/python-/}
-pkgver=1.9.46
+pkgver=1.9.47
 pkgrel=1
 pkgdesc="腾讯云COSV5Python SDK"
 arch=('any')
