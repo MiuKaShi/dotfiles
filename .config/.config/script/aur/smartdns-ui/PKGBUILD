@@ -1,0 +1,50 @@
+pkgname=smartdns-ui
+pkgver=48.5
+pkgrel=1
+pkgdesc="SmartDNS local DNS server with dashboard UI"
+arch=('x86_64')
+url="https://github.com/pymumu/smartdns"
+license=('GPL-3.0-or-later' 'MIT')
+
+depends=('glibc' 'libgcc' 'openssl' 'zlib')
+makedepends=('git' 'rust' 'rust-bindgen' 'npm')
+
+provides=("smartdns=$pkgver" "smartdns-plugin-ui=$pkgver" 'smartdns-webui')
+conflicts=('smartdns' 'smartdns-plugin-ui' 'smartdns-webui' 'smartdns-webui-git')
+backup=('etc/smartdns/smartdns.conf' 'etc/default/smartdns')
+
+source=(
+    "git+$url.git#tag=Release$pkgver"
+    'git+https://github.com/pymumu/smartdns-webui.git'
+)
+sha512sums=(
+    'bc29fe6527c1aad1c8bb04835fab31f461754adaf0981874959c86993fe2e7f3f52ba09b0bf0008d7428a84fd25a018f0f091106f35fcb4adae9f6097e96eb9e'
+    'SKIP'
+)
+
+_make_smartdns() {
+    local args=(RUNSTATEDIR=/run SBINDIR=/usr/bin "$@")
+    make -C "$srcdir/smartdns" "${args[@]}"
+    make -C "$srcdir/smartdns/plugin/smartdns-ui" "${args[@]}"
+}
+
+prepare() {
+    cd "$srcdir/smartdns-webui"
+    npm ci --allow-remote all --ignore-scripts
+}
+
+build() {
+    _make_smartdns
+    cd "$srcdir/smartdns-webui"
+    npm run build
+}
+
+package() {
+    _make_smartdns DESTDIR="$pkgdir" install
+    rm -rf "$pkgdir/etc/init.d"
+
+    cd "$srcdir/smartdns-webui"
+    install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/webui/LICENSE"
+    cd out
+    find . -type f -exec install -Dm644 '{}' "$pkgdir/usr/share/smartdns/wwwroot/{}" \;
+}
