@@ -7,7 +7,7 @@ declare -r -x DEFAULT_PREVIEW_POSITION="right"
 declare -r -x UEBERZUG_FIFO="$(mktemp --dry-run --suffix "fzf-$$-ueberzug")"
 declare -r -x PREVIEW_ID="preview"
 
-# 检测 ueberzug++ 
+# 检测 ueberzug++
 if command -v ueberzugpp >/dev/null 2>&1; then
     UEBERZUG_CMD="ueberzugpp"
 elif command -v ueberzug >/dev/null 2>&1; then
