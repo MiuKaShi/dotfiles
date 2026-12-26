@@ -213,3 +213,7 @@ alias frpweb='xdg-open http://34.97.26.135:50002/static/'
 alias \
     ref='shortcuts >/dev/null; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/shortcutrc ; source ${XDG_CONFIG_HOME:-$HOME/.config}/shell/zshnameddirrc' \
     weath='less -S "$XDG_CACHE_HOME"/weatherreport'
+
+# fcitx5-rime rebuild
+alias rime-rebuild='dbus-send --session --type=method_call --dest=org.fcitx.Fcitx5 /controller org.fcitx.Fcitx.Controller1.SetConfig string:"fcitx://config/addon/rime/deploy" variant:string:""'
+

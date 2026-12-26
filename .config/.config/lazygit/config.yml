@@ -44,23 +44,18 @@ disableStartupPopups: true
 notARepository: 'prompt' # one of: 'prompt' | 'create' | 'skip'
 keybinding:
   universal:
-    quit: 'q'
-    quit-alt1: '<c-c>' # alternative/alias of quit
+    quit: ['q', '<c-c>']
     return: '<esc>' # return to previous menu, will quit if there's nowhere to return
     quitWithoutChangingDirectory: 'Q'
     togglePanel: '<tab>' # goto the next panel
-    prevItem: '<up>' # go one line up
-    nextItem: '<down>' # go one line down
-    prevItem-alt: 'k' # go one line up
-    nextItem-alt: 'j' # go one line down
+    prevItem: ['<up>', 'k'] # go one line up
+    nextItem: ['<down>', 'j'] # go one line down
     prevPage: ',' # go to next page in list
     nextPage: '.' # go to previous page in list
-    gotoTop: '<' # go to top of list
-    gotoBottom: '>' # go to bottom of list
-    prevBlock: '<left>' # goto the previous block / panel
-    nextBlock: '<right>' # goto the next block / panel
-    prevBlock-alt: 'h' # goto the previous block / panel
-    nextBlock-alt: 'l' # goto the next block / panel
+    gotoTop: ['<', <home>] # go to top of list
+    gotoBottom: ['>', <end>] # go to bottom of list
+    prevBlock: ['<left>', 'h', <backtab>] # goto the previous block / panel
+    nextBlock: ['<right>', 'l', <tab>] # goto the next block / panel
     nextMatch: 'n'
     prevMatch: 'N'
     optionMenu: 'x' # show help menu
@@ -73,12 +68,8 @@ keybinding:
     new: 'n'
     edit: 'e'
     openFile: 'o'
-    scrollUpMain: '<pgup>' # main panel scrool up
-    scrollDownMain: '<pgdown>' # main panel scrool down
-    scrollUpMain-alt1: 'K' # main panel scrool up
-    scrollDownMain-alt1: 'J' # main panel scrool down
-    scrollUpMain-alt2: '<c-u>' # main panel scrool up
-    scrollDownMain-alt2: '<c-d>' # main panel scrool down
+    scrollUpMain: ['<pgup>', 'K', '<c-u>'] # main panel scrool up
+    scrollDownMain: ['<pgdown>', 'J', '<c-d>'] # main panel scrool down
     executeShellCommand: ':'
     createRebaseOptionsMenu: 'm'
     pushFiles: 'P'
@@ -92,8 +83,7 @@ keybinding:
     undo: 'z'
     redo: '<c-z>'
     filteringMenu: '<c-s>'
-    diffingMenu: 'W'
-    diffingMenu-alt: '<c-e>' # deprecated
+    diffingMenu: ['W', '<c-e>']
     copyToClipboard: '<c-o>'
     submitEditorText: '<enter>'
     appendNewline: '<tab>'
